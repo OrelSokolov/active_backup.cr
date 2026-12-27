@@ -1,5 +1,7 @@
 # active_backup.cr
 
+[![CI](https://github.com/OrelSokolov/active_backup.cr/actions/workflows/ci.yml/badge.svg)](https://github.com/OrelSokolov/active_backup.cr/actions/workflows/ci.yml)
+
 Database and file backups for CRails — **an original CRails component,
 not a port**: Rails core has no backup facility, so there is no Ruby
 original to mirror. One `ActiveBackup.create` produces a single

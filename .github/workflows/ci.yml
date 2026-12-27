@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Library "build": type-check the shard and every spec file for each
+  # desktop target. --no-codegen needs no cross toolchain, only the
+  # target-specific stdlib bindings (flags like :windows / :darwin).
+  compile:
+    name: Compile ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - x86_64-linux-gnu
+          - aarch64-linux-gnu
+          - x86_64-apple-darwin
+          - aarch64-apple-darwin
+          - x86_64-pc-windows-msvc
+          - aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v7
+      - uses: crystal-lang/install-crystal@v1
+      - run: shards install
+      - name: Type-check shard and specs
+        run: |
+          set -e
+          crystal build --no-codegen --target "${{ matrix.target }}" src/active_backup_cr.cr
+          for spec in spec/*_spec.cr; do
+            crystal build --no-codegen --target "${{ matrix.target }}" "$spec"
+          done
+
+  # Full spec suite natively on the three desktop OSes. The restore
+  # oracle (spec/restore_spec.cr) runs the whole backup → destroy →
+  # restore cycle against a local PostgreSQL with its socket at
+  # /var/run/postgresql, so it runs for real on Linux only and skips
+  # itself on macOS/Windows (no server there). The tar oracle still
+  # exercises the system tar (bsdtar) on every OS.
+  spec:
+    name: Spec on ${{ matrix.os }} (crystal ${{ matrix.crystal }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, crystal: latest }
+          - { os: ubuntu-latest, crystal: "1.21" } # minimum from shard.yml
+          - { os: macos-latest, crystal: latest }
+          - { os: windows-latest, crystal: latest }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: ${{ matrix.crystal }}
+      # active_record links LibSQLite3; Windows runners ship no
+      # sqlite3.dll, so fetch the official one for the linker (LIB)
+      # and for the spec binary at runtime (PATH).
+      - name: Get sqlite3.dll (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "sqlite3"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Invoke-WebRequest https://www.sqlite.org/2025/sqlite-dll-win-x64-3500400.zip -OutFile sqlite3.zip
+          tar -xf sqlite3.zip -C $dir
+          Add-Content $env:GITHUB_PATH $dir
+          $libValue = if ($env:LIB) { "$env:LIB;$dir" } else { $dir }
+          "LIB=$libValue" | Add-Content $env:GITHUB_ENV
+      # The spec connects over the /var/run/postgresql socket as the
+      # OS user (peer auth), so give the runner user a superuser role.
+      - name: Set up PostgreSQL (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql postgresql-client
+          sudo systemctl start postgresql.service
+          sudo -u postgres createuser -s runner
+      - run: shards install
+      - run: crystal spec
