@@ -150,7 +150,8 @@ describe "system tar compatibility" do
     listing = IO::Memory.new
     status = Process.run("tar", ["-tf", archive], output: listing)
     status.success?.should be_true
-    listing.to_s.split('\n', remove_empty: true).sort.should eq(
+    # Windows tar emits CRLF line endings; normalize before comparing.
+    listing.to_s.split(/\r?\n/, remove_empty: true).sort.should eq(
       ["files/", "files/blob.bin", "files/hello.txt"])
 
     # tar -x must restore the exact bytes

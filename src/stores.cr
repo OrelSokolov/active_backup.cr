@@ -52,7 +52,10 @@ module ActiveBackup
     end
 
     def list : Array(Store::Entry)
-      Dir.glob(File.join(@dir, "*#{SUFFIX}")).map do |path|
+      # Pass the pattern as a Path: Dir.glob requires "/" separators in
+      # patterns, and passing a Path makes it normalize them (File.join
+      # would emit "\" on Windows, which glob treats as an escape).
+      Dir.glob(Path[@dir].join("*#{SUFFIX}")).map do |path|
         name = File.basename(path)
         Entry.new(name, File.size(path), timestamp_of(name, path))
       end.sort_by { |e| e.created_at || Time.unix(0) }
