@@ -67,19 +67,17 @@ jobs:
         with:
           crystal: ${{ matrix.crystal }}
       # active_record links LibSQLite3; Windows runners ship no
-      # sqlite3.dll, so fetch the official one for the linker (LIB)
-      # and for the spec binary at runtime (PATH).
-      - name: Get sqlite3.dll (Windows)
+      # sqlite3 import library. vcpkg provides sqlite3.lib for the
+      # link step (LIB) and sqlite3.dll for the run (PATH) — same
+      # recipe as active_record.cr.
+      - name: "Windows: vcpkg sqlite3 (import lib, dll)"
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $dir = Join-Path $env:RUNNER_TEMP "sqlite3"
-          New-Item -ItemType Directory -Force $dir | Out-Null
-          Invoke-WebRequest https://www.sqlite.org/2025/sqlite-dll-win-x64-3500400.zip -OutFile sqlite3.zip
-          tar -xf sqlite3.zip -C $dir
-          Add-Content $env:GITHUB_PATH $dir
-          $libValue = if ($env:LIB) { "$env:LIB;$dir" } else { $dir }
-          "LIB=$libValue" | Add-Content $env:GITHUB_ENV
+          vcpkg install "sqlite3:x64-windows"
+          $root = Split-Path -Parent (Get-Command vcpkg.exe).Source
+          "LIB=$root\installed\x64-windows\lib" >> $env:GITHUB_ENV
+          "$root\installed\x64-windows\bin" >> $env:GITHUB_PATH
       # The spec connects over the /var/run/postgresql socket as the
       # OS user (peer auth), so give the runner user a superuser role.
       - name: Set up PostgreSQL (Linux)
